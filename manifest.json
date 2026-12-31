@@ -174,8 +174,8 @@
           "id": "gapps",
           "name_zh": "LineageOS + GApps",
           "name_en": "LineageOS + GApps",
-          "description_zh": "内置 MindTheGapps（Google Play 商店与框架）",
-          "description_en": "Includes MindTheGapps (Google Play Store & Services)"
+          "description_zh": "内置 NikGapps Stock（完整 Google 应用套件与 Play 商店）",
+          "description_en": "Includes NikGapps Stock (full Google Apps suite & Play Store)"
         }
       ]
     },
