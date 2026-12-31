@@ -65,6 +65,9 @@ echo "=== [1/7] Staging local aarch64 repo database ==="
 rm -rf "$STAGE_LOCAL"
 mkdir -p "$STAGE_LOCAL"
 cp -a "$LOCAL_REPO"/*.pkg.tar.zst "$STAGE_LOCAL/"
+for f in "$STAGE_LOCAL"/*.pkg.tar.zst; do
+  rm -f "$PACMAN_CACHE/$(basename "$f")"
+done
 repo-add "$STAGE_LOCAL/blanc-local.db.tar.gz" "$STAGE_LOCAL"/*.pkg.tar.zst
 
 cat > "$PAC_CONF" <<EOF
@@ -245,14 +248,46 @@ systemctl --root="$ROOTFS" enable \
   moto-blanc-installer.service
 systemctl --root="$ROOTFS" set-default graphical.target
 
-# 3i. Remove non-essential docs/headers/caches from read-only live EROFS
+# 3i. Trim non-essential files from the read-only live installer EROFS
+# (installed target system gets full upstream packages via pacstrap)
 rm -rf \
   "$ROOTFS/var/cache/pacman/pkg"/* \
   "$ROOTFS/usr/share/doc"/* \
   "$ROOTFS/usr/share/man"/* \
   "$ROOTFS/usr/share/info"/* \
   "$ROOTFS/usr/include"/* \
-  "$ROOTFS/boot"/*
+  "$ROOTFS/boot"/* \
+  "$ROOTFS/usr/lib/modules/$KVER/vmlinuz" \
+  "$ROOTFS/usr/lib/firmware"/{ath10k,ath11k,ath6k,ath9k_htc,ar3k,ar5523.bin*,ar7010*,ar9170*,ar9271*,ath3k*,carl9170*,htc_*,wil6210*}
+
+# Keep only SM8845 / alor / canoe / molokai / Adreno Gen8 / VPU / blanc qcom firmware in live installer
+if [[ -d "$ROOTFS/usr/lib/firmware/qcom" ]]; then
+  for entry in "$ROOTFS/usr/lib/firmware/qcom"/*; do
+    bn="$(basename "$entry")"
+    case "$bn" in
+      alor|canoe|molokai|vpu*|gen8*|blanc*|qca*|*alor*|*canoe*|*molokai*) ;;
+      *) rm -rf "$entry" ;;
+    esac
+  done
+fi
+
+# Keep Regular/Medium/Bold CJK sans + NotoSans Latin/Mono + DejaVu for crisp live QML UI
+if [[ -d "$ROOTFS/usr/share/fonts/noto-cjk" ]]; then
+  for f in "$ROOTFS/usr/share/fonts/noto-cjk"/*; do
+    case "$(basename "$f")" in
+      NotoSansCJK-Regular.ttc|NotoSansCJK-Medium.ttc|NotoSansCJK-Bold.ttc) ;;
+      *) rm -f "$f" ;;
+    esac
+  done
+fi
+if [[ -d "$ROOTFS/usr/share/fonts/noto" ]]; then
+  for f in "$ROOTFS/usr/share/fonts/noto"/*; do
+    case "$(basename "$f")" in
+      NotoSans-Regular.ttf|NotoSans-Medium.ttf|NotoSans-Bold.ttf|NotoSans-SemiBold.ttf|NotoSansMono-Regular.ttf|NotoSansSymbols*) ;;
+      *) rm -f "$f" ;;
+    esac
+  done
+fi
 
 echo "=== [4/7] Building read-only EROFS installer image (1 MiB aligned) ==="
 EROFS_IMG="$WORK_DIR/installer-moto-blanc.erofs"
@@ -338,7 +373,7 @@ lpmake \
   --metadata-size 65536 \
   --super-name super \
   --metadata-slots 2 \
-  --device "super:${SUPER_SIZE_BYTES}" \
+  --device-size "${SUPER_SIZE_BYTES}" \
   --group "blanc_dyn:${SUPER_GROUP_BYTES}" \
   --alignment 1048576 \
   --block-size 4096 \

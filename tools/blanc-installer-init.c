@@ -53,10 +53,6 @@ static void log_msg(const char *prio, const char *fmt, ...) {
     fprintf(stderr, "blanc-installer-init: %s\n", buf);
 }
 
-static uint16_t rd_le16(const uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
 static uint32_t rd_le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -212,7 +208,7 @@ static int find_super_dev(char *out_dev, size_t out_sz) {
                 if (!f) continue;
 
                 char line[256];
-                char devname[128] = "";
+                char devname[256] = "";
                 int is_super = 0;
                 while (fgets(line, sizeof(line), f)) {
                     size_t l = strlen(line);
@@ -226,7 +222,7 @@ static int find_super_dev(char *out_dev, size_t out_sz) {
                 fclose(f);
 
                 if (is_super && devname[0] != '\0') {
-                    snprintf(out_dev, out_sz, "/dev/%s", devname);
+                    snprintf(out_dev, out_sz, "/dev/%.120s", devname);
                     closedir(d);
                     struct stat st;
                     if (stat(out_dev, &st) == 0 && S_ISBLK(st.st_mode))
