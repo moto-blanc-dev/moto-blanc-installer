@@ -395,6 +395,11 @@ def main() -> int:
             f'user = "{username}"\n',
             encoding="utf-8",
         )
+        lxc_cfg = TARGET_MNT / "etc/robot-shell/waydroid-bridge.lxc"
+        if lxc_cfg.is_file():
+            lxc_txt = lxc_cfg.read_text(encoding="utf-8")
+            lxc_txt = lxc_txt.replace("lxc.mount.entry = /home/hcg ", f"lxc.mount.entry = /home/{username} ")
+            lxc_cfg.write_text(lxc_txt, encoding="utf-8")
     elif desktop_id == "kde":
         # Configure KWin Wayland virtual keyboard (plasma-keyboard) for new user & skel
         for base_home in (TARGET_MNT / "etc/skel", TARGET_MNT / "home" / username):
