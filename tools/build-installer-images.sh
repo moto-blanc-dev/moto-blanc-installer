@@ -385,8 +385,7 @@ lpmake \
   --output "$SUPER_SIMG"
 
 echo "=== Verifying super image metadata and liblp parser ==="
-lpdump "$SUPER_SIMG"
-# Decode first 1 MiB of sparse super image to test blanc-installer-init liblp parser natively
+# Decode first 2 MiB of sparse super image to test lpdump & blanc-installer-init liblp parser natively
 HDR_CHECK="$WORK_DIR/super-hdr-check.img"
 python3 - "$SUPER_SIMG" "$HDR_CHECK" <<'PY'
 import struct, sys
@@ -419,6 +418,7 @@ with open(sys.argv[1], "rb") as f, open(sys.argv[2], "wb") as out:
                 f.seek(data_sz, 1)
         pos += take
 PY
+lpdump "$HDR_CHECK"
 "$WORK_DIR/blanc-installer-init-host" --inspect "$HDR_CHECK" esp
 "$WORK_DIR/blanc-installer-init-host" --inspect "$HDR_CHECK" installer
 rm -f "$HDR_CHECK"
