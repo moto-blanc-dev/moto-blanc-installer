@@ -191,10 +191,9 @@ ln -sf /run/systemd/resolve/stub-resolv.conf "$ROOTFS/etc/resolv.conf"
 mkdir -p "$ROOTFS/etc/pacman.d/gnupg"
 chmod 700 "$ROOTFS/etc/pacman.d/gnupg"
 pacman-key --gpgdir "$ROOTFS/etc/pacman.d/gnupg" --init
-# Populate from target's /usr/share/pacman/keyrings using host pacman-key --populate-from
 pacman-key --gpgdir "$ROOTFS/etc/pacman.d/gnupg" \
   --populate-from "$ROOTFS/usr/share/pacman/keyrings" \
-  archlinux renegade-project || true
+  --populate archlinux renegade-project
 if [[ -f "$ROOTFS/usr/share/moto-blanc-installer/arch-ports.pub" ]]; then
   pacman-key --gpgdir "$ROOTFS/etc/pacman.d/gnupg" \
     --add "$ROOTFS/usr/share/moto-blanc-installer/arch-ports.pub"
