@@ -325,7 +325,7 @@ NAME="Motorola Razr Fold Linux Installer"
 PRETTY_NAME="Motorola Razr Fold Linux Installer"
 ID=zzz-installer
 SORT_KEY=zzz-installer
-VERSION_ID=1.0.0
+VERSION_ID=1.0.1
 OSREL
 
 CMDLINE="efi=noruntime acpi=off systemd.gpt_auto=0 quiet loglevel=3 vt.global_cursor_default=0 msm.fbdev=0 drm_kms_helper.fbdev_emulation=0 mem_sleep_default=s2idle clk_ignore_unused pd_ignore_unused regulator_ignore_unused arm-smmu.disable_bypass=0 arm64.nosme pstore.compress=none console=ttyMSM0,115200n8 oops=panic panic=15 deferred_probe_timeout=15 blanc.installer=1"

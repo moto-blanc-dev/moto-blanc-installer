@@ -7,11 +7,13 @@ a private installation config JSON. Emits structured progress markers
 (`@@PROGRESS <pct> <stage>`) alongside real-time command logs.
 """
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,8 @@ from pathlib import Path
 
 TARGET_MNT = Path("/mnt")
 USERDATA_DEV = Path("/dev/disk/by-partlabel/userdata")
+ANDROID_BASE = "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/"
+ANDROID_CATALOG_LIMIT = 1 << 20
 
 
 def log(msg: str) -> None:
@@ -58,6 +62,97 @@ def sha256_file(path: Path) -> str:
                 break
             h.update(buf)
     return h.hexdigest()
+
+
+def resolve_android_image(desktop: dict, variant: str, local: Path | None = None) -> dict:
+    """Resolve one immutable download before touching the installation target."""
+    if variant not in ("vanilla", "gapps") or sum(
+        entry["id"] == variant for entry in desktop["android_variants"]
+    ) != 1:
+        raise ValueError("Unknown or duplicate Android image selection")
+    url = desktop.get("android_manifest_url", ANDROID_BASE + "manifest.json")
+    if url != ANDROID_BASE + "manifest.json":
+        raise ValueError("Invalid Android image catalog URL")
+    if local is None:
+        content = subprocess.run([
+            "curl", "--disable", "--fail", "--silent", "--show-error", "--proto", "=https",
+            "--connect-timeout", "20", "--max-time", "60", "--max-filesize",
+            str(ANDROID_CATALOG_LIMIT), url,
+        ], stdout=subprocess.PIPE, check=True, timeout=65).stdout
+    else:
+        with local.open("rb") as src:
+            content = src.read(ANDROID_CATALOG_LIMIT + 1)
+    if len(content) > ANDROID_CATALOG_LIMIT:
+        raise ValueError("Android image catalog too large")
+    catalog = json.loads(content)
+    if (not isinstance(catalog, dict) or catalog.get("schema_version") != 1
+            or not isinstance(catalog.get("android_variants"), list)):
+        raise ValueError("Unsupported Android image catalog")
+    matches = [v for v in catalog["android_variants"] if isinstance(v, dict) and v.get("id") == variant]
+    if len(matches) != 1:
+        raise ValueError("Missing or duplicate Android image release")
+    entry = matches[0]
+    version = entry.get("version", "")
+    if not isinstance(version, str) or not re.fullmatch(r"23\.2-[0-9]{8}", version):
+        raise ValueError("Invalid Android image version")
+    datetime.strptime(version, "23.2-%Y%m%d")
+    filename = f"lineage-23.2-moto-blanc-{variant}-{version[-8:]}.tar.zst"
+    if entry.get("filename") != filename or entry.get("url") != ANDROID_BASE + filename:
+        raise ValueError("Unexpected Android image URL or filename")
+    images = entry.get("images")
+    if not isinstance(images, dict):
+        raise ValueError("Missing Android image checksums")
+    for digest in (entry.get("sha256"), images.get("system.img"), images.get("vendor.img")):
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise ValueError("Invalid Android image SHA-256")
+    return entry
+
+
+def install_android_image(entry: dict, zh: bool) -> None:
+    base = TARGET_MNT / "usr/share/waydroid-extra"
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base) as temp:
+        archive = Path(temp) / "image.tar.zst"
+        images = Path(temp) / "images"
+        images.mkdir(mode=0o755)
+        progress(65, "正在下载 Android 系统镜像...", "Downloading Android system image...", zh)
+        run_stream([
+            "curl", "--disable", "--fail", "--proto", "=https", "--retry", "3",
+            "--connect-timeout", "30", "--max-time", "3600", "--retry-max-time", "3600",
+            "--max-filesize", str(4 << 30), "--progress-bar", "-o", str(archive), entry["url"],
+        ])
+        progress(78, "正在校验 Android 系统镜像...", "Verifying Android system image...", zh)
+        if sha256_file(archive) != entry["sha256"].lower():
+            raise RuntimeError("Android image SHA-256 mismatch")
+
+        progress(82, "正在解压 Android 系统镜像...", "Extracting Android system image...", zh)
+        stamp = "robot-lineage-version.txt"
+        files = {"system.img": 6 << 30, "vendor.img": 1 << 30, stamp: 4096}
+        run_stream([
+            "tar", "--zstd", "--no-same-owner", "--no-same-permissions", "--keep-old-files",
+            "--no-recursion", "-xf", str(archive), "-C", str(images), "--", *files,
+        ])
+        for name, limit in files.items():
+            path = images / name
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= limit:
+                raise ValueError(f"Invalid Android archive member: {name}")
+            path.chmod(0o644)
+        metadata = {}
+        for line in (images / stamp).read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if not key or not value or key in metadata:
+                raise ValueError("Invalid Android image metadata")
+            metadata[key] = value
+        if (metadata.get("variant") != entry["id"] or metadata.get("version") != entry["version"]
+                or metadata.get("build_type") != "user"):
+            raise ValueError("Android image does not match the selected release")
+        for name in ("system.img", "vendor.img"):
+            digest = entry["images"][name].lower()
+            if metadata.get(name) != digest or sha256_file(images / name) != digest:
+                raise ValueError(f"Invalid checksum for {name}")
+        images.chmod(0o755)
+        images.rename(base / "images")
 
 
 def generate_pacman_conf(manifest: dict, include_host_paths: bool = False) -> str:
@@ -117,6 +212,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--config", required=True)
+    ap.add_argument("--android-manifest", type=Path, help="Local Android image catalog for dry runs")
     args = ap.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -144,12 +240,10 @@ def main() -> int:
 
     android_variant = None
     if desktop_id == "robot-shell":
-        for v in desktop_entry.get("android_variants", []):
-            if v["id"] == android_variant_id:
-                android_variant = v
-                break
-        if android_variant is None:
-            raise RuntimeError(f"Unknown Android image variant: {android_variant_id}")
+        if args.android_manifest and not dry_run:
+            raise ValueError("--android-manifest is only supported in dry runs")
+        progress(2, "正在检查 Android 系统镜像...", "Checking Android system image...", zh)
+        android_variant = resolve_android_image(desktop_entry, android_variant_id, args.android_manifest)
 
     base_pkgs = list(manifest["base_packages"])
     de_pkgs = list(desktop_entry["packages"])
@@ -161,7 +255,7 @@ def main() -> int:
             seen.add(p)
 
     log("=== Motorola Razr Fold Arch Linux Installer ===")
-    log(f"Release  : {manifest.get('release_version', '1.0.0')}")
+    log(f"Release  : {manifest.get('release_version', '1.0.1')}")
     log(f"Language : {locale_name}")
     log(f"Desktop  : {desktop_id}")
     if android_variant:
@@ -181,7 +275,7 @@ def main() -> int:
         log("pacstrap packages: " + " ".join(all_pkgs))
         time.sleep(0.6)
         if android_variant:
-            progress(85, "演练模式：校验 Cloudflare R2 镜像元数据...", "Dry-run: validating Cloudflare R2 image metadata...", zh)
+            progress(85, "演练模式：已检查 Android 镜像清单", "Dry-run: Android image catalog verified", zh)
             log(f"Android URL   : {android_variant['url']}")
             log(f"Android SHA256: {android_variant['sha256']}")
             time.sleep(0.6)
@@ -255,32 +349,9 @@ def main() -> int:
     progress(25, "正在通过 pacstrap 下载并安装系统软件包...", "Installing system packages with pacstrap...", zh)
     run_stream(["pacstrap", "-C", str(live_pac_conf), str(TARGET_MNT)] + all_pkgs)
 
-    # 4. If Robot Shell selected: download LineageOS variant from Cloudflare R2 & verify SHA-256
+    # 4. Use the exact release resolved before formatting, even if a new catalog is published.
     if android_variant:
-        progress(65, "正在下载 Android 系统镜像（Cloudflare R2）...", "Downloading Android system image...", zh)
-        img_url = android_variant["url"]
-        expected_sha = android_variant["sha256"].lower()
-        img_dir = TARGET_MNT / "usr/share/waydroid-extra/images"
-        img_dir.mkdir(parents=True, exist_ok=True)
-        dl_tmp = TARGET_MNT / "var/tmp" / android_variant["filename"]
-        dl_tmp.parent.mkdir(parents=True, exist_ok=True)
-
-        run_stream([
-            "curl", "--fail", "--location", "--retry", "5", "--retry-delay", "3",
-            "--connect-timeout", "30", "--progress-bar",
-            "-o", str(dl_tmp), img_url,
-        ])
-
-        progress(78, "正在校验 Android 系统镜像完整性...", "Verifying Android image checksum...", zh)
-        actual_sha = sha256_file(dl_tmp).lower()
-        if expected_sha and actual_sha != expected_sha:
-            dl_tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"Android image SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
-        log(f"SHA-256 verified: {actual_sha}")
-
-        progress(82, "正在解压 Android 系统镜像...", "Extracting Android system image...", zh)
-        run_stream(["tar", "--zstd", "-xvf", str(dl_tmp), "-C", str(img_dir)])
-        dl_tmp.unlink(missing_ok=True)
+        install_android_image(android_variant, zh)
 
     # 5. Post-install configuration (fstab, pacman.conf, user, conflicting configs, services)
     progress(86, "正在配置系统参数与管理员账户...", "Configuring system settings and user account...", zh)

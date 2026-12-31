@@ -400,7 +400,7 @@ void InstallerController::fetchManifest() {
 
     QNetworkRequest req(QUrl{m_manifestUrl});
     req.setTransferTimeout(20000);
-    req.setRawHeader("User-Agent", "moto-blanc-installer/1.0.0");
+    req.setRawHeader("User-Agent", "moto-blanc-installer/1.0.1");
     QNetworkReply *reply = m_nam.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         const QByteArray body = reply->readAll();
@@ -441,7 +441,7 @@ void InstallerController::parseManifestJson(const QByteArray &data) {
     }
 
     m_rawManifestBytes = data;
-    m_releaseVersion = root.value(QStringLiteral("release_version")).toString(QStringLiteral("1.0.0"));
+    m_releaseVersion = root.value(QStringLiteral("release_version")).toString(QStringLiteral("1.0.1"));
     m_desktopOptions.clear();
     m_androidVariants.clear();
 
@@ -467,8 +467,6 @@ void InstallerController::parseManifestJson(const QByteArray &data) {
                 vmap[QStringLiteral("name_zh")] = v.value(QStringLiteral("name_zh")).toString();
                 vmap[QStringLiteral("description_en")] = v.value(QStringLiteral("description_en")).toString();
                 vmap[QStringLiteral("description_zh")] = v.value(QStringLiteral("description_zh")).toString();
-                vmap[QStringLiteral("size_human")] = v.value(QStringLiteral("size_human")).toString();
-                vmap[QStringLiteral("url")] = v.value(QStringLiteral("url")).toString();
                 m_androidVariants.append(vmap);
             }
         }

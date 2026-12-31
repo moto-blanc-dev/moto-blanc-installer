@@ -2,7 +2,7 @@
   "schema_version": 1,
   "device": "moto-blanc",
   "device_name": "Motorola Razr Fold",
-  "release_version": "1.0.0",
+  "release_version": "1.0.1",
   "pacman_keys": [
     {
       "name": "Arch Linux Ports",
@@ -137,6 +137,7 @@
         "robot-shell-wm",
         "robot-shell-bridge",
         "robot-shell-dm",
+        "robot-shell-images",
         "waydroid",
         "lxc",
         "greetd",
@@ -160,28 +161,21 @@
       "user_services": [
         "robot-linux-bridge.service"
       ],
+      "android_manifest_url": "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/manifest.json",
       "android_variants": [
         {
           "id": "vanilla",
           "name_zh": "LineageOS 标准版",
           "name_en": "LineageOS (Vanilla)",
           "description_zh": "纯净 LineageOS 23.2（无 Google 服务）",
-          "description_en": "Clean LineageOS 23.2 without Google Apps",
-          "filename": "lineage-23.2-moto-blanc-vanilla-20261231.tar.zst",
-          "size_human": "998 MiB",
-          "url": "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/lineage-23.2-moto-blanc-vanilla-20261231.tar.zst",
-          "sha256": "a14b39897fe0919354f64d5308bce26fcdeaee68cb4a6f5812ae425c56c8720e"
+          "description_en": "Clean LineageOS 23.2 without Google Apps"
         },
         {
           "id": "gapps",
           "name_zh": "LineageOS + GApps",
           "name_en": "LineageOS + GApps",
           "description_zh": "内置 MindTheGapps（Google Play 商店与框架）",
-          "description_en": "Includes MindTheGapps (Google Play Store & Services)",
-          "filename": "lineage-23.2-moto-blanc-gapps-20261231.tar.zst",
-          "size_human": "1.27 GiB",
-          "url": "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/lineage-23.2-moto-blanc-gapps-20261231.tar.zst",
-          "sha256": "8cbc8acb3e6850b5c95b323d800631982950c097ba7c5a2c6d98201a09a0f8e6"
+          "description_en": "Includes MindTheGapps (Google Play Store & Services)"
         }
       ]
     },

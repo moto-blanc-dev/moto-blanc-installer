@@ -475,29 +475,21 @@ ApplicationWindow {
                                                         required property var modelData
                                                         readonly property bool vSel: installer.selectedAndroidVariant === modelData.id
                                                         Layout.fillWidth: true
-                                                        implicitHeight: varCol.implicitHeight + 20
+                                                        implicitHeight: Math.max(48, variantName.implicitHeight + 20)
                                                         radius: 14
                                                         color: vSel ? "#0B57D0" : "#F0F4FA"
 
-                                                        ColumnLayout {
-                                                            id: varCol
+                                                        Label {
+                                                            id: variantName
                                                             anchors.fill: parent
                                                             anchors.margins: 10
-                                                            spacing: 2
-                                                            Label {
-                                                                Layout.fillWidth: true
-                                                                text: zh ? modelData.name_zh : modelData.name_en
-                                                                font.pixelSize: 14
-                                                                font.weight: Font.DemiBold
-                                                                color: vSel ? "#FFFFFF" : "#1B1B1F"
-                                                                wrapMode: Text.WordWrap
-                                                            }
-                                                            Label {
-                                                                Layout.fillWidth: true
-                                                                text: modelData.size_human
-                                                                font.pixelSize: 12
-                                                                color: vSel ? "#D3E3FD" : "#44474F"
-                                                            }
+                                                            text: zh ? modelData.name_zh : modelData.name_en
+                                                            font.pixelSize: 14
+                                                            font.weight: Font.DemiBold
+                                                            color: vSel ? "#FFFFFF" : "#1B1B1F"
+                                                            horizontalAlignment: Text.AlignHCenter
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            wrapMode: Text.WordWrap
                                                         }
 
                                                         MouseArea {
