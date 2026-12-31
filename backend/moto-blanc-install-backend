@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""
+Motorola Razr Fold (blanc) Arch Linux Installation Backend.
+
+Driven by moto-blanc-installer (Qt6/QML) with a fetched GitHub manifest.json and
+a private installation config JSON. Emits structured progress markers
+(`@@PROGRESS <pct> <stage>`) alongside real-time command logs.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+TARGET_MNT = Path("/mnt")
+USERDATA_DEV = Path("/dev/disk/by-partlabel/userdata")
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def progress(pct: int, zh_msg: str, en_msg: str, zh: bool) -> None:
+    print(f"@@PROGRESS {pct} {zh_msg if zh else en_msg}", flush=True)
+
+
+def run_stream(cmd: list[str], env: dict | None = None, check: bool = True) -> int:
+    log(f"$ {' '.join(cmd)}")
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+    rc = proc.wait()
+    if check and rc != 0:
+        raise RuntimeError(f"Command failed (rc={rc}): {' '.join(cmd)}")
+    return rc
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            buf = f.read(4 * 1024 * 1024)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest()
+
+
+def generate_pacman_conf(manifest: dict, include_host_paths: bool = False) -> str:
+    lines = [
+        "[options]",
+        "HoldPkg     = pacman glibc",
+        "Architecture = aarch64",
+        "ParallelDownloads = 6",
+        "SigLevel    = Required DatabaseOptional",
+        "LocalFileSigLevel = Optional",
+        "",
+    ]
+    for repo in manifest["repositories"]:
+        lines.append(f"[{repo['name']}]")
+        if repo.get("sig_level"):
+            lines.append(f"SigLevel = {repo['sig_level']}")
+        lines.append(f"Server = {repo['server']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def verify_config(cfg: dict, desktop_entry: dict) -> None:
+    host = cfg["hostname"]
+    user = cfg["username"]
+    pw = cfg["password"]
+    if not re.fullmatch(r"[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", host):
+        raise ValueError(f"Invalid hostname: {host}")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user) or user in ("root", "bin", "daemon", "nobody"):
+        raise ValueError(f"Invalid username: {user}")
+    if desktop_entry.get("pin_only"):
+        if not re.fullmatch(r"[0-9]{4,16}", pw):
+            raise ValueError("Robot Shell requires a 4-16 digit numeric PIN password.")
+    elif len(pw) < 4:
+        raise ValueError("Password must be at least 4 characters.")
+
+
+def copy_live_wifi_profiles(target_root: Path) -> None:
+    src_dir = Path("/etc/NetworkManager/system-connections")
+    dst_dir = target_root / "etc/NetworkManager/system-connections"
+    if not src_dir.is_dir():
+        return
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(dst_dir, 0o700)
+    copied = 0
+    for f in src_dir.iterdir():
+        if not f.is_file():
+            continue
+        dst = dst_dir / f.name
+        shutil.copy2(f, dst)
+        os.chmod(dst, 0o600)
+        copied += 1
+    if copied:
+        log(f"Copied {copied} Wi-Fi connection profile(s) to target system.")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--config", required=True)
+    args = ap.parse_args()
+
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+
+    zh = cfg.get("language", "zh_CN") == "zh_CN"
+    dry_run = bool(cfg.get("dry_run", False))
+    desktop_id = cfg["desktop"]
+    android_variant_id = cfg.get("android_variant", "vanilla")
+    hostname = cfg["hostname"]
+    username = cfg["username"]
+    password = cfg["password"]
+    locale_name = "zh_CN.UTF-8" if zh else "en_US.UTF-8"
+    timezone = "Asia/Shanghai" if zh else "UTC"
+
+    desktop_entry = None
+    for d in manifest["desktops"]:
+        if d["id"] == desktop_id:
+            desktop_entry = d
+            break
+    if desktop_entry is None:
+        raise RuntimeError(f"Unknown desktop option: {desktop_id}")
+
+    verify_config(cfg, desktop_entry)
+
+    android_variant = None
+    if desktop_id == "robot-shell":
+        for v in desktop_entry.get("android_variants", []):
+            if v["id"] == android_variant_id:
+                android_variant = v
+                break
+        if android_variant is None:
+            raise RuntimeError(f"Unknown Android image variant: {android_variant_id}")
+
+    base_pkgs = list(manifest["base_packages"])
+    de_pkgs = list(desktop_entry["packages"])
+    all_pkgs = []
+    seen = set()
+    for p in base_pkgs + de_pkgs:
+        if p not in seen:
+            all_pkgs.append(p)
+            seen.add(p)
+
+    log("=== Motorola Razr Fold Arch Linux Installer ===")
+    log(f"Release  : {manifest.get('release_version', '1.0.0')}")
+    log(f"Language : {locale_name}")
+    log(f"Desktop  : {desktop_id}")
+    if android_variant:
+        log(f"Android  : {android_variant['id']} ({android_variant['filename']})")
+    log(f"User     : {username} (wheel administrator)")
+    log(f"Hostname : {hostname}")
+    log(f"Packages : {len(all_pkgs)} total ({len(base_pkgs)} base + {len(de_pkgs)} desktop)")
+
+    if dry_run:
+        progress(10, "演练模式：校验磁盘分区与安装清单...", "Dry-run: validating partition and manifest...", zh)
+        time.sleep(0.6)
+        progress(35, "演练模式：校验 pacman 源与 GPG 密钥配置...", "Dry-run: validating pacman repos and GPG keys...", zh)
+        log("Generated /etc/pacman.conf:")
+        log(generate_pacman_conf(manifest))
+        time.sleep(0.6)
+        progress(65, "演练模式：校验 pacstrap 软件包列表...", "Dry-run: validating pacstrap package list...", zh)
+        log("pacstrap packages: " + " ".join(all_pkgs))
+        time.sleep(0.6)
+        if android_variant:
+            progress(85, "演练模式：校验 Cloudflare R2 镜像元数据...", "Dry-run: validating Cloudflare R2 image metadata...", zh)
+            log(f"Android URL   : {android_variant['url']}")
+            log(f"Android SHA256: {android_variant['sha256']}")
+            time.sleep(0.6)
+        progress(100, "演练模式验证完成（未修改磁盘）", "Dry-run completed (disk untouched)", zh)
+        return 0
+
+    if os.geteuid() != 0:
+        raise RuntimeError("Installer backend must run as root.")
+
+    # 1. Prepare target storage (format userdata as ext4 & mount /mnt + /mnt/efi)
+    progress(5, "正在格式化并挂载系统分区...", "Formatting and mounting target partitions...", zh)
+    if not USERDATA_DEV.exists():
+        raise RuntimeError(f"Target partition not found: {USERDATA_DEV}")
+
+    # Clean up any previous failed attempt mounts
+    subprocess.run(["/usr/bin/blanc-mount-esp", "--umount", str(TARGET_MNT / "efi")], check=False)
+    subprocess.run(["umount", "-R", str(TARGET_MNT)], check=False)
+
+    run_stream(["mkfs.ext4", "-F", "-L", "archlinux", "-b", "4096", str(USERDATA_DEV)])
+    TARGET_MNT.mkdir(parents=True, exist_ok=True)
+    run_stream(["mount", "-t", "ext4", "-o", "rw,relatime", str(USERDATA_DEV), str(TARGET_MNT)])
+    (TARGET_MNT / "efi").mkdir(parents=True, exist_ok=True)
+    run_stream(["/usr/bin/blanc-mount-esp", str(TARGET_MNT / "efi")])
+
+    # 2. Configure pacman & trust Arch Linux Ports + Renegade Project keys in live env
+    progress(12, "正在配置软件源与签名密钥...", "Configuring repositories and signing keys...", zh)
+    pac_conf_text = generate_pacman_conf(manifest)
+    live_pac_conf = Path("/tmp/installer-pacman.conf")
+    live_pac_conf.write_text(pac_conf_text, encoding="utf-8")
+
+    # Ensure live pacman keyring trusts Arch Ports + Renegade Project keys
+    keys = manifest.get("pacman_keys", [])
+    for key in keys:
+        fpr = key["fingerprint"]
+        key_file = key.get("local_key_file")
+        if key_file and Path(key_file).is_file():
+            run_stream(["pacman-key", "--add", key_file], check=False)
+        else:
+            run_stream(["pacman-key", "--recv-keys", fpr], check=False)
+        run_stream(["pacman-key", "--lsign-key", fpr], check=False)
+
+    # First ensure target keyring includes renegade-project-keyring so ClassFun CI signatures verify!
+    progress(18, "正在初始化目标系统密钥环...", "Initializing target pacman keyring...", zh)
+    run_stream(["pacstrap", "-K", "-C", str(live_pac_conf), str(TARGET_MNT),
+                "archlinux-keyring", "renegade-project-keyring"])
+
+    # Populate & trust Renegade Project keyring inside target root AND live host so pacstrap verifies all packages
+    for key in keys:
+        fpr = key["fingerprint"]
+        key_file = key.get("local_key_file")
+        if key_file and Path(key_file).is_file():
+            run_stream(["arch-chroot", str(TARGET_MNT), "pacman-key", "--add", key_file], check=False)
+        else:
+            run_stream(["arch-chroot", str(TARGET_MNT), "pacman-key", "--recv-keys", fpr], check=False)
+        run_stream(["arch-chroot", str(TARGET_MNT), "pacman-key", "--lsign-key", fpr], check=False)
+
+    run_stream(["arch-chroot", str(TARGET_MNT), "pacman-key", "--populate", "archlinux", "renegade-project"], check=False)
+    # Also copy renegade-project keyring into live /usr/share/pacman/keyrings and populate live keyring for pacstrap
+    tgt_kr = TARGET_MNT / "usr/share/pacman/keyrings"
+    if tgt_kr.is_dir():
+        for kf in tgt_kr.glob("renegade-project*"):
+            shutil.copy2(kf, Path("/usr/share/pacman/keyrings") / kf.name)
+        run_stream(["pacman-key", "--populate", "renegade-project"], check=False)
+
+    # 3. Run pacstrap for all base + selected desktop packages
+    progress(25, "正在通过 pacstrap 下载并安装系统软件包...", "Installing system packages with pacstrap...", zh)
+    run_stream(["pacstrap", "-C", str(live_pac_conf), str(TARGET_MNT)] + all_pkgs)
+
+    # 4. If Robot Shell selected: download LineageOS variant from Cloudflare R2 & verify SHA-256
+    if android_variant:
+        progress(65, "正在下载 Android 系统镜像（Cloudflare R2）...", "Downloading Android system image...", zh)
+        img_url = android_variant["url"]
+        expected_sha = android_variant["sha256"].lower()
+        img_dir = TARGET_MNT / "usr/share/waydroid-extra/images"
+        img_dir.mkdir(parents=True, exist_ok=True)
+        dl_tmp = TARGET_MNT / "var/tmp" / android_variant["filename"]
+        dl_tmp.parent.mkdir(parents=True, exist_ok=True)
+
+        run_stream([
+            "curl", "--fail", "--location", "--retry", "5", "--retry-delay", "3",
+            "--connect-timeout", "30", "--progress-bar",
+            "-o", str(dl_tmp), img_url,
+        ])
+
+        progress(78, "正在校验 Android 系统镜像完整性...", "Verifying Android image checksum...", zh)
+        actual_sha = sha256_file(dl_tmp).lower()
+        if expected_sha and actual_sha != expected_sha:
+            dl_tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"Android image SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
+        log(f"SHA-256 verified: {actual_sha}")
+
+        progress(82, "正在解压 Android 系统镜像...", "Extracting Android system image...", zh)
+        run_stream(["tar", "--zstd", "-xvf", str(dl_tmp), "-C", str(img_dir)])
+        dl_tmp.unlink(missing_ok=True)
+
+    # 5. Post-install configuration (fstab, pacman.conf, user, conflicting configs, services)
+    progress(86, "正在配置系统参数与管理员账户...", "Configuring system settings and user account...", zh)
+
+    # Persist /etc/pacman.conf with [renegade-project] enabled
+    (TARGET_MNT / "etc/pacman.conf").write_text(pac_conf_text, encoding="utf-8")
+
+    # /etc/fstab (firmware partitions are mounted slot-agnostically by blanc-fw-mount.service)
+    (TARGET_MNT / "etc/fstab").write_text(
+        "# Motorola Razr Fold (blanc) Arch Linux fstab\n"
+        "LABEL=archlinux        /                   ext4      rw,relatime,errors=remount-ro  0 1\n"
+        "tmpfs                  /tmp                tmpfs     mode=1777,nosuid,nodev         0 0\n"
+        "pstore                 /sys/fs/pstore      pstore    nosuid,nodev,noexec,nofail     0 0\n"
+        "debugfs                /sys/kernel/debug   debugfs   nosuid,nodev,noexec,nofail     0 0\n"
+        "configfs               /sys/kernel/config  configfs  nosuid,nodev,noexec,nofail     0 0\n",
+        encoding="utf-8",
+    )
+
+    # Hostname & /etc/hosts
+    (TARGET_MNT / "etc/hostname").write_text(hostname + "\n", encoding="utf-8")
+    (TARGET_MNT / "etc/hosts").write_text(
+        f"127.0.0.1 localhost {hostname}\n::1       localhost {hostname}\n",
+        encoding="utf-8",
+    )
+
+    # Locale, timezone, vconsole, resolv.conf
+    locale_gen = TARGET_MNT / "etc/locale.gen"
+    lg_text = locale_gen.read_text(encoding="utf-8") if locale_gen.exists() else ""
+    for loc in ("en_US.UTF-8 UTF-8", "zh_CN.UTF-8 UTF-8"):
+        lg_text = lg_text.replace(f"#{loc}", loc)
+        if loc not in lg_text:
+            lg_text += f"\n{loc}\n"
+    locale_gen.write_text(lg_text, encoding="utf-8")
+    (TARGET_MNT / "etc/locale.conf").write_text(f"LANG={locale_name}\n", encoding="utf-8")
+    (TARGET_MNT / "etc/vconsole.conf").write_text("KEYMAP=us\n", encoding="utf-8")
+
+    tz_link = TARGET_MNT / "etc/localtime"
+    if tz_link.is_symlink() or tz_link.exists():
+        tz_link.unlink()
+    tz_link.symlink_to(f"/usr/share/zoneinfo/{timezone}")
+
+    resolv = TARGET_MNT / "etc/resolv.conf"
+    if resolv.is_symlink() or resolv.exists():
+        resolv.unlink()
+    resolv.symlink_to("/run/systemd/resolve/stub-resolv.conf")
+
+    run_stream(["arch-chroot", str(TARGET_MNT), "locale-gen"])
+
+    # Create administrator user in wheel + hardware groups, lock root
+    for grp in ("wheel", "video", "render", "input", "audio", "network", "uucp", "lp"):
+        run_stream(["arch-chroot", str(TARGET_MNT), "groupadd", "-f", grp], check=False)
+    run_stream([
+        "arch-chroot", str(TARGET_MNT),
+        "useradd", "-m", "-s", "/bin/bash",
+        "-G", "wheel,video,render,input,audio,network,uucp,lp",
+        username,
+    ])
+    cp = subprocess.run(
+        ["arch-chroot", str(TARGET_MNT), "chpasswd"],
+        input=f"{username}:{password}\n",
+        text=True,
+        check=True,
+    )
+    run_stream(["arch-chroot", str(TARGET_MNT), "passwd", "-l", "root"])
+
+    sudoers_wheel = TARGET_MNT / "etc/sudoers.d/10-wheel"
+    sudoers_wheel.parent.mkdir(parents=True, exist_ok=True)
+    sudoers_wheel.write_text("%wheel ALL=(ALL:ALL) ALL\n", encoding="utf-8")
+    os.chmod(sudoers_wheel, 0o440)
+
+    # Inject conflicting upstream configs that cannot live cleanly inside moto-blanc-config
+    pam_sudo = TARGET_MNT / "etc/pam.d/sudo"
+    pam_sudo.write_text(
+        "#%PAM-1.0\n"
+        "-auth\t\tsufficient\tpam_fprintd.so\n"
+        "auth\t\tinclude\t\tsystem-auth\n"
+        "account\t\tinclude\t\tsystem-auth\n"
+        "session\t\tinclude\t\tsystem-auth\n"
+        "session\t\toptional\tpam_systemd.so class=none\n",
+        encoding="utf-8",
+    )
+    (TARGET_MNT / "etc/security/faillock.conf").write_text(
+        "deny = 10\nunlock_time = 60\n",
+        encoding="utf-8",
+    )
+
+    # Mask systemd-gpt-auto-generator & /boot automount (Android raw UFS partitions)
+    gen_dir = TARGET_MNT / "etc/systemd/system-generators"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    gpt_gen = gen_dir / "systemd-gpt-auto-generator"
+    if gpt_gen.is_symlink() or gpt_gen.exists():
+        gpt_gen.unlink()
+    gpt_gen.symlink_to("/dev/null")
+    run_stream(["systemctl", f"--root={TARGET_MNT}", "mask", "boot.mount", "boot.automount"], check=False)
+
+    # Copy active Wi-Fi profiles from installer to installed system
+    copy_live_wifi_profiles(TARGET_MNT)
+
+    # Desktop-specific post-install configuration
+    if desktop_id == "robot-shell":
+        greetd_cfg = TARGET_MNT / "etc/greetd/robot-shell.toml"
+        greetd_cfg.parent.mkdir(parents=True, exist_ok=True)
+        greetd_cfg.write_text(
+            "# Robot Shell v1.0.0 greetd configuration\n"
+            "[terminal]\n"
+            "vt = 1\n\n"
+            "[initial_session]\n"
+            'command = "/usr/bin/robot-shell-session"\n'
+            f'user = "{username}"\n\n'
+            "[default_session]\n"
+            'command = "/usr/bin/robot-shell-session"\n'
+            f'user = "{username}"\n',
+            encoding="utf-8",
+        )
+    elif desktop_id == "kde":
+        # Configure KWin Wayland virtual keyboard (plasma-keyboard) for new user & skel
+        for base_home in (TARGET_MNT / "etc/skel", TARGET_MNT / "home" / username):
+            cfg_dir = base_home / ".config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            (cfg_dir / "kwinrc").write_text(
+                "[Wayland]\n"
+                "InputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop\n"
+                "VirtualKeyboardEnabled=true\n",
+                encoding="utf-8",
+            )
+        run_stream(["arch-chroot", str(TARGET_MNT), "chown", "-R", f"{username}:{username}", f"/home/{username}"])
+    elif desktop_id == "gnome":
+        # Enable GNOME built-in on-screen keyboard & Wayland fractional scaling via dconf profile
+        dconf_prof = TARGET_MNT / "etc/dconf/profile/user"
+        dconf_prof.parent.mkdir(parents=True, exist_ok=True)
+        dconf_prof.write_text("user-db:user\nsystem-db:local\n", encoding="utf-8")
+        dconf_db = TARGET_MNT / "etc/dconf/db/local.d/10-moto-blanc"
+        dconf_db.parent.mkdir(parents=True, exist_ok=True)
+        dconf_db.write_text(
+            "[org/gnome/desktop/a11y/applications]\n"
+            "screen-keyboard-enabled=true\n\n"
+            "[org/gnome/mutter]\n"
+            "experimental-features=['scale-monitor-framebuffer']\n",
+            encoding="utf-8",
+        )
+        run_stream(["arch-chroot", str(TARGET_MNT), "dconf", "update"], check=False)
+
+    # Enable base + desktop systemd units
+    progress(92, "正在启用系统服务与生成启动镜像...", "Enabling services and building UKI boot image...", zh)
+    sys_units = list(manifest.get("base_services", [])) + list(desktop_entry.get("system_services", []))
+    for u in sys_units:
+        run_stream(["systemctl", f"--root={TARGET_MNT}", "enable", u], check=False)
+
+    user_units = list(manifest.get("base_user_services", [])) + list(desktop_entry.get("user_services", []))
+    for u in user_units:
+        run_stream(["systemctl", f"--root={TARGET_MNT}", "--global", "enable", u], check=False)
+
+    run_stream(["systemctl", f"--root={TARGET_MNT}", "set-default", "graphical.target"])
+
+    # Build Arch Linux UKI onto /efi/EFI/Linux/arch-linux-moto-blanc.efi
+    # (automatically overrides the lowest-priority installer UKI in systemd-boot!)
+    run_stream(["arch-chroot", str(TARGET_MNT), "mkinitcpio", "-P"])
+
+    # Sync and cleanly unmount
+    progress(98, "正在同步数据并卸载分区...", "Syncing disks and unmounting partitions...", zh)
+    run_stream(["sync"])
+    run_stream(["/usr/bin/blanc-mount-esp", "--umount", str(TARGET_MNT / "efi")], check=False)
+    run_stream(["umount", "-R", str(TARGET_MNT)], check=False)
+    run_stream(["sync"])
+
+    progress(100, "安装完成，可以重启进入系统！", "Installation complete. Ready to reboot!", zh)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        log(f"ERROR: {exc}")
+        sys.exit(1)

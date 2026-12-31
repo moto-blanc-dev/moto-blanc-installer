@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Launch the touch-first QML Material 3 installer inside slim foldable Wayland host robot-wm.
+set -euo pipefail
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/installer-runtime}"
+mkdir -p "${XDG_RUNTIME_DIR}"
+chmod 700 "${XDG_RUNTIME_DIR}"
+
+export XDG_SESSION_TYPE="wayland"
+export QT_QPA_PLATFORM="wayland"
+export QT_WAYLAND_DISABLE_WINDOWDECORATION="1"
+export QT_QUICK_CONTROLS_STYLE="Material"
+export LIBSEAT_BACKEND="logind"
+
+# Ensure OLED backlights are powered on
+for bl in /sys/class/backlight/9ac0000.dsi.0 /sys/class/backlight/9ac3000.dsi.0; do
+    if [[ -d "${bl}" ]]; then
+        [[ -w "${bl}/bl_power" ]] && echo 0 > "${bl}/bl_power" 2>/dev/null || true
+        if [[ -w "${bl}/brightness" && "$(cat "${bl}/brightness" 2>/dev/null || echo 1)" == "0" ]]; then
+            max_b="$(cat "${bl}/max_brightness" 2>/dev/null || echo 4095)"
+            echo $(( max_b * 75 / 100 )) > "${bl}/brightness" 2>/dev/null || true
+        fi
+    fi
+done
+
+exec /usr/bin/robot-wm -c "/usr/bin/moto-blanc-installer"

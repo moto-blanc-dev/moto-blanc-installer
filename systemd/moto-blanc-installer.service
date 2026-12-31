@@ -1,0 +1,22 @@
+[Unit]
+Description=Motorola Razr Fold Touch QML System Installer
+After=systemd-user-sessions.service NetworkManager.service blanc-hw-init.service seatd.service
+Wants=NetworkManager.service blanc-hw-init.service seatd.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=root
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/bin/moto-blanc-installer-session
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

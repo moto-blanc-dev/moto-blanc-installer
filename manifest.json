@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "device": "moto-blanc",
+  "device_name": "Motorola Razr Fold",
+  "release_version": "1.0.0",
+  "pacman_keys": [
+    {
+      "name": "Arch Linux Ports",
+      "fingerprint": "9B2C213B21883BB65CE2FB900CF25682E6BA0751",
+      "local_key_file": "/usr/share/moto-blanc-installer/arch-ports.pub"
+    },
+    {
+      "name": "Renegade Project",
+      "fingerprint": "5E29D8F17064598A7A2223E2C735F8DF5B624511"
+    }
+  ],
+  "repositories": [
+    {
+      "name": "core",
+      "server": "https://arch-linux-repo.drzee.net/arch/$repo/os/$arch"
+    },
+    {
+      "name": "extra",
+      "server": "https://arch-linux-repo.drzee.net/arch/$repo/os/$arch"
+    },
+    {
+      "name": "forge",
+      "server": "https://arch-linux-repo.drzee.net/arch/$repo/os/$arch"
+    },
+    {
+      "name": "renegade-project",
+      "server": "https://mirror.renegade-project.tech/arch/$arch"
+    }
+  ],
+  "base_packages": [
+    "base",
+    "linux-moto-blanc",
+    "moto-blanc-config",
+    "alsa-ucm-conf-moto-blanc",
+    "linux-firmware-qcom",
+    "linux-firmware-atheros",
+    "wireless-regdb",
+    "mkinitcpio",
+    "systemd",
+    "systemd-sysvcompat",
+    "systemd-ukify",
+    "dosfstools",
+    "e2fsprogs",
+    "sudo",
+    "openssh",
+    "networkmanager",
+    "wpa_supplicant",
+    "bluez",
+    "bluez-utils",
+    "chrony",
+    "iio-sensor-proxy",
+    "upower",
+    "udisks2",
+    "fprintd",
+    "libfprint-moto-blanc",
+    "mesa-adreno8",
+    "vulkan-freedreno-adreno8",
+    "vulkan-mesa-implicit-layers-adreno8",
+    "pipewire",
+    "pipewire-alsa",
+    "pipewire-pulse",
+    "pipewire-libcamera",
+    "pipewire-v4l2",
+    "wireplumber",
+    "alsa-utils",
+    "callaudiod",
+    "libcamera",
+    "libcamera-ipa",
+    "gst-plugin-pipewire",
+    "gst-plugin-libcamera",
+    "gst-plugins-base",
+    "gst-plugins-good",
+    "gst-plugins-bad",
+    "qrtr",
+    "rmtfs",
+    "tqftpserv",
+    "qbootctl",
+    "hexagonrpc-moto-blanc",
+    "modemmanager-qmap",
+    "81voltd",
+    "mobile-broadband-provider-info",
+    "android-apns-conf",
+    "polkit",
+    "python",
+    "python-gobject",
+    "noto-fonts",
+    "noto-fonts-cjk",
+    "noto-fonts-emoji",
+    "ttf-dejavu",
+    "zram-generator",
+    "renegade-project-keyring"
+  ],
+  "base_services": [
+    "blanc-fw-mount.service",
+    "blanc-efi-mount.service",
+    "blanc-hw-init.service",
+    "blanc-usb-gadget.service",
+    "blanc-sleep-guard.service",
+    "blanc-modem-setup.service",
+    "blanc-auto-apn.service",
+    "hexagonrpcd-adsp-sensorspd.service",
+    "qbootctl-mark-successful.service",
+    "rmtfs.service",
+    "tqftpserv.service",
+    "81voltd.service",
+    "ModemManager.service",
+    "NetworkManager.service",
+    "bluetooth.service",
+    "chronyd.service",
+    "iio-sensor-proxy.service",
+    "fprintd.service",
+    "sshd.service",
+    "systemd-networkd.service",
+    "systemd-resolved.service"
+  ],
+  "base_user_services": [
+    "pipewire.socket",
+    "pipewire-pulse.socket",
+    "wireplumber.service"
+  ],
+  "desktops": [
+    {
+      "id": "robot-shell",
+      "recommended": true,
+      "pin_only": true,
+      "name_zh": "Robot Shell",
+      "name_en": "Robot Shell",
+      "description_zh": "Android + Linux 桌面体验：原生折叠屏双屏交互、Android 应用生态与 Linux 桌面软件无缝融合。",
+      "description_en": "Android + Linux desktop experience with native foldable dual-screen UI, Android apps, and integrated Linux desktop apps.",
+      "packages": [
+        "robot-shell",
+        "robot-shell-wm",
+        "robot-shell-bridge",
+        "robot-shell-dm",
+        "waydroid",
+        "lxc",
+        "greetd",
+        "seatd",
+        "xorg-xwayland",
+        "fcitx5",
+        "libime",
+        "fcitx5-pinyin-zhwiki",
+        "wl-clipboard",
+        "librsvg",
+        "grim"
+      ],
+      "system_services": [
+        "blanc-splash.service",
+        "robot-bt-hci.service",
+        "robot-usb-mgr.service",
+        "robot-waydroid-init.service",
+        "waydroid-container.service",
+        "robot-dm.service"
+      ],
+      "user_services": [
+        "robot-linux-bridge.service"
+      ],
+      "android_variants": [
+        {
+          "id": "vanilla",
+          "name_zh": "LineageOS 标准版",
+          "name_en": "LineageOS (Vanilla)",
+          "description_zh": "纯净 LineageOS 23.2（无 Google 服务）",
+          "description_en": "Clean LineageOS 23.2 without Google Apps",
+          "filename": "lineage-23.2-moto-blanc-vanilla-20261231.tar.zst",
+          "size_human": "998 MiB",
+          "url": "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/lineage-23.2-moto-blanc-vanilla-20261231.tar.zst",
+          "sha256": "89115fc5dec85e24195abc1941ce8c1665b19b301eef39f61440b59f1fb76fa2"
+        },
+        {
+          "id": "gapps",
+          "name_zh": "LineageOS + GApps",
+          "name_en": "LineageOS + GApps",
+          "description_zh": "内置 MindTheGapps（Google Play 商店与框架）",
+          "description_en": "Includes MindTheGapps (Google Play Store & Services)",
+          "filename": "lineage-23.2-moto-blanc-gapps-20261231.tar.zst",
+          "size_human": "1.27 GiB",
+          "url": "https://blanc-ota.hcgstudio.com/robot-shell/moto-blanc/lineage-23.2-moto-blanc-gapps-20261231.tar.zst",
+          "sha256": "ef2b8bf3d117a66c3ca40f949c6de2067da1c14dd22c577938daf9c41674890a"
+        }
+      ]
+    },
+    {
+      "id": "kde",
+      "recommended": false,
+      "pin_only": false,
+      "name_zh": "KDE Plasma 桌面",
+      "name_en": "KDE Plasma Desktop",
+      "description_zh": "完整 KDE Plasma 桌面 + Plasma DM 登录管理器，附带折叠屏自动切屏守护进程与虚拟键盘。",
+      "description_en": "Full KDE Plasma desktop with Plasma Login Manager, automatic foldable display switcher, and virtual keyboard.",
+      "packages": [
+        "plasma-desktop",
+        "plasma-login-manager",
+        "plasma-nm",
+        "plasma-pa",
+        "bluedevil",
+        "kscreen",
+        "powerdevil",
+        "breeze",
+        "breeze-gtk",
+        "kde-gtk-config",
+        "xdg-desktop-portal-kde",
+        "dolphin",
+        "konsole",
+        "kate",
+        "firefox",
+        "plasma-keyboard-foldable",
+        "moto-blanc-fold-switch"
+      ],
+      "system_services": [
+        "plasmalogin.service"
+      ],
+      "user_services": [
+        "blanc-fold-switch.service",
+        "blanc-kwin-touch-map.service"
+      ]
+    },
+    {
+      "id": "gnome",
+      "recommended": false,
+      "pin_only": false,
+      "name_zh": "GNOME 桌面",
+      "name_en": "GNOME Desktop",
+      "description_zh": "完整 GNOME 桌面 + GDM 登录管理器，附带折叠屏自动切屏守护进程与内置触屏虚拟键盘。",
+      "description_en": "Full GNOME desktop with GDM, automatic foldable display switcher, and built-in touch virtual keyboard.",
+      "packages": [
+        "gnome-shell",
+        "gnome-session",
+        "gnome-settings-daemon",
+        "gnome-control-center",
+        "gnome-console",
+        "nautilus",
+        "gnome-text-editor",
+        "loupe",
+        "gnome-keyring",
+        "gdm",
+        "xdg-desktop-portal-gnome",
+        "gvfs",
+        "firefox",
+        "moto-blanc-fold-switch"
+      ],
+      "system_services": [
+        "gdm.service"
+      ],
+      "user_services": [
+        "blanc-fold-switch.service"
+      ]
+    }
+  ]
+}
