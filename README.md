@@ -12,7 +12,7 @@ Touch-first **Qt6 / QML Material 3** live system installer and GitHub package ma
 - Live GitHub installation manifest (`manifest.json`) supporting:
   - Complete hardware base package set (zero test/debug packages)
   - **Robot Shell** (Recommended — Android + Linux desktop experience; downloads device-specific Vanilla or GApps LineageOS 23.2 `user` image from Cloudflare R2 with SHA-256 verification; enforces numeric PIN password)
-  - **KDE Plasma** (`plasma-desktop` + `plasma-login-manager` + automatic foldable display switcher + `plasma-keyboard-foldable`)
+  - **KDE Plasma** (`plasma-desktop` + `plasma-login-manager` + automatic foldable display switcher + `plasma-keyboard`)
   - **GNOME** (`gnome-shell` + `gdm` + automatic foldable display switcher + built-in touch virtual keyboard)
 - Automatically trusts `https://mirror.renegade-project.tech/arch/$arch` (`renegade-project-keyring`), runs `pacstrap`, configures user/hostname/conflicting configs, and generates the Arch Linux UKI onto `super:esp` (which automatically supersedes the lowest-priority installer UKI).
 
