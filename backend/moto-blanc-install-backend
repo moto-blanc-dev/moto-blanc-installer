@@ -212,7 +212,10 @@ def main() -> int:
     live_pac_conf = Path("/tmp/installer-pacman.conf")
     live_pac_conf.write_text(pac_conf_text, encoding="utf-8")
 
-    # Ensure live pacman keyring trusts Arch Ports + Renegade Project keys
+    # Ensure live pacman keyring is initialized and trusts Arch Ports + Renegade Project keys
+    if not Path("/etc/pacman.d/gnupg/trustdb.gpg").is_file():
+        run_stream(["pacman-key", "--init"])
+        run_stream(["pacman-key", "--populate", "archlinux"], check=False)
     keys = manifest.get("pacman_keys", [])
     for key in keys:
         fpr = key["fingerprint"]
@@ -242,8 +245,10 @@ def main() -> int:
     # Also copy renegade-project keyring into live /usr/share/pacman/keyrings and populate live keyring for pacstrap
     tgt_kr = TARGET_MNT / "usr/share/pacman/keyrings"
     if tgt_kr.is_dir():
+        live_kr = Path("/usr/share/pacman/keyrings")
+        live_kr.mkdir(parents=True, exist_ok=True)
         for kf in tgt_kr.glob("renegade-project*"):
-            shutil.copy2(kf, Path("/usr/share/pacman/keyrings") / kf.name)
+            shutil.copy2(kf, live_kr / kf.name)
         run_stream(["pacman-key", "--populate", "renegade-project"], check=False)
 
     # 3. Run pacstrap for all base + selected desktop packages
